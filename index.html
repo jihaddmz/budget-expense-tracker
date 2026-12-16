@@ -88,7 +88,14 @@ input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background
 .over-text{color:var(--danger);font-size:13px;margin-top:4px}
 </style>
 <section id="cats" class="card">
-  <h2>Categories this month</h2>
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px">
+    <h2 id="catsTitle" style="margin:0">Budgets this month</h2>
+    <button id="editBudgets" type="button" class="chip">Edit budgets</button>
+  </div>
+  <div id="budgetTools" hidden style="margin-bottom:12px">
+    <p id="budgetHint" class="small" style="margin:0 0 8px">Change any amount for this month only. Other months keep their own budgets.</p>
+    <button id="copyPrev" type="button" class="chip">Copy last month's budgets</button>
+  </div>
   <div id="catList">
     <div class="cat"><div class="cat-top"><span class="cat-name">🍽️ Restaurants</span><span class="cat-nums">$0 of $300</span></div><div class="bar"><div style="width:0"></div></div></div>
     <div class="cat"><div class="cat-top"><span class="cat-name">🎟️ Activities</span><span class="cat-nums">$0 of $150</span></div><div class="bar"><div style="width:0"></div></div></div>
@@ -115,14 +122,14 @@ input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background
 </section>
 
 <style>
-.set-row{display:grid;grid-template-columns:44px 1fr 96px 32px;gap:8px;align-items:center;margin-bottom:8px}
+.set-row{display:grid;grid-template-columns:44px 1fr 32px;gap:8px;align-items:center;margin-bottom:8px}
 .set-row input{padding:8px 10px}
 .small{font-size:13px;color:var(--muted);line-height:1.45}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
 </style>
 <section id="settings" class="card">
-  <h2>Categories and budgets</h2>
-  <p class="small" style="margin-top:0">The starting budgets are guesses. Change any monthly amount below, add your own categories, or remove ones you don't use.</p>
+  <h2>Categories</h2>
+  <p class="small" style="margin-top:0">Rename, add or remove categories here. Budgets are set month by month with Edit budgets above. A new month starts with the previous month's budgets, and the starting amounts are guesses.</p>
   <div id="setList"></div>
   <button id="addCat" class="btn ghost" type="button" style="margin-top:4px">Add a category</button>
   <div style="margin-top:16px"><label for="currency">Currency</label>
@@ -161,11 +168,12 @@ input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background
   try{raw=localStorage.getItem(KEY);state=raw?JSON.parse(raw):null;localStorage.setItem(KEY+'.t','1');localStorage.removeItem(KEY+'.t')}catch(e){storageOk=false}
   if(!state||!Array.isArray(state.cats))state=defaultState();
   if(!Array.isArray(state.expenses))state.expenses=[];
+  if(!state.months||typeof state.months!=='object')state.months={};
   function cache(){if(!storageOk)return;try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){storageOk=false}}
   // Cloud sync (your private space in Claude), with this device's storage as a fast cache.
   var db=null,base=null,synced=false;
   function cloud(fn){if(db&&base){try{Promise.resolve(fn()).catch(function(){})}catch(e){}}}
-  function saveSettings(){cache();cloud(function(){return db.doc(base+'/settings').set({currency:state.currency,cats:state.cats})})}
+  function saveSettings(){cache();cloud(function(){return db.doc(base+'/settings').set({currency:state.currency,cats:state.cats,months:state.months})})}
   function saveExpense(x){cache();cloud(function(){return db.doc(base+'/e_'+x.id).set(x)})}
   function removeExpense(id){cache();cloud(function(){return db.doc(base+'/e_'+id).delete()})}
   function save(){cache()}
@@ -183,6 +191,17 @@ input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background
   function shiftMonth(m,d){var p=m.split('-');var dt=new Date(+p[0],+p[1]-1+d,1);return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')}
   function catById(id){for(var i=0;i<state.cats.length;i++)if(state.cats[i].id===id)return state.cats[i];return {name:'Removed category',emoji:'❔',budget:0}}
   function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+  // Budgets per month: a month uses its own amounts, or the latest earlier month's, or the category's starting amount.
+  function budgetFor(catId,m){
+    var keys=Object.keys(state.months).filter(function(k){return k<=m&&state.months[k]&&state.months[k][catId]!=null}).sort();
+    if(keys.length)return +state.months[keys[keys.length-1]][catId]||0;
+    var c=catById(catId);return +c.budget||0;
+  }
+  function setBudget(m,catId,val){
+    if(!state.months[m]){var snap={};state.cats.forEach(function(c){snap[c.id]=budgetFor(c.id,m)});state.months[m]=snap}
+    state.months[m][catId]=val;
+  }
+  var editing=false;
   function monthExpenses(){return state.expenses.filter(function(x){return x.date.slice(0,7)===month})}
 
   function render(){
@@ -190,7 +209,7 @@ input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background
     var exps=monthExpenses();
     var spentBy={};exps.forEach(function(x){spentBy[x.catId]=(spentBy[x.catId]||0)+x.amount});
     var totalSpent=exps.reduce(function(s,x){return s+x.amount},0);
-    var totalBudget=state.cats.reduce(function(s,c){return s+(+c.budget||0)},0);
+    var totalBudget=state.cats.reduce(function(s,c){return s+budgetFor(c.id,month)},0);
     var left=totalBudget-totalSpent;
     $('sumSpent').textContent=fmt(totalSpent);
     $('sumBudget').textContent=fmt(totalBudget);
@@ -210,9 +229,27 @@ input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background
     });
 
     // categories
-    var list=$('catList');list.innerHTML='';
+    var isNow=month===today().slice(0,7);
+    $('catsTitle').textContent=isNow?'Budgets this month':'Budgets for '+monthLabel(month);
+    $('editBudgets').textContent=editing?'Done':'Edit budgets';
+    $('editBudgets').setAttribute('aria-pressed',editing?'true':'false');
+    $('budgetTools').hidden=!editing;
+    $('copyPrev').textContent='Copy '+monthLabel(shiftMonth(month,-1))+' budgets';
+    var list=$('catList');
+    if(editing&&list.contains(document.activeElement)){}else{
+    list.innerHTML='';
     state.cats.forEach(function(c){
-      var s=spentBy[c.id]||0,b=+c.budget||0;
+      var s=spentBy[c.id]||0,b=budgetFor(c.id,month);
+      if(editing){
+        var er=el('div','cat');var et=el('div','cat-top');et.style.alignItems='center';
+        et.appendChild(el('span','cat-name',c.emoji+' '+c.name));
+        var inp=el('input');inp.type='number';inp.inputMode='decimal';inp.min='0';inp.step='any';inp.value=b;inp.style.width='120px';inp.style.padding='8px 10px';
+        inp.setAttribute('aria-label',c.name+' budget for '+monthLabel(month));
+        inp.onchange=function(){setBudget(month,c.id,Math.max(0,parseFloat(inp.value)||0));saveSettings();render()};
+        et.appendChild(inp);er.appendChild(et);
+        er.appendChild(el('div','exp-sub','Spent '+fmt(s)));
+        list.appendChild(er);return;
+      }
       var d=el('div','cat');var top=el('div','cat-top');
       top.appendChild(el('span','cat-name',c.emoji+' '+c.name));
       top.appendChild(el('span','cat-nums',fmt(s)+' of '+fmt(b)));d.appendChild(top);
@@ -224,6 +261,7 @@ input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background
     // expenses from categories that were removed
     var orphan=exps.filter(function(x){return !state.cats.some(function(c){return c.id===x.catId})});
     if(orphan.length){var od=el('div','cat');var ot=el('div','cat-top');ot.appendChild(el('span','cat-name','❔ Removed categories'));ot.appendChild(el('span','cat-nums',fmt(orphan.reduce(function(s,x){return s+x.amount},0))));od.appendChild(ot);list.appendChild(od)}
+    }
 
     // expenses
     var el2=$('expList');el2.innerHTML='';
@@ -251,11 +289,9 @@ input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background
       e.onchange=function(){c.emoji=e.value.trim()||'📦';saveSettings();render()};
       var n=el('input');n.value=c.name;n.maxLength=24;n.setAttribute('aria-label','Category name');
       n.onchange=function(){c.name=n.value.trim()||'Untitled';saveSettings();render()};
-      var b=el('input');b.type='number';b.inputMode='decimal';b.min='0';b.value=c.budget;b.setAttribute('aria-label','Monthly budget');
-      b.onchange=function(){c.budget=Math.max(0,parseFloat(b.value)||0);saveSettings();render()};
       var x=el('button','del','✕');x.type='button';x.setAttribute('aria-label','Remove category');
       x.onclick=function(){if(state.cats.length<2)return;if(confirm('Remove '+c.name+'? Its past expenses stay in your totals.')){state.cats=state.cats.filter(function(k){return k.id!==c.id});saveSettings();render()}};
-      row.appendChild(e);row.appendChild(n);row.appendChild(b);row.appendChild(x);sl.appendChild(row);
+      row.appendChild(e);row.appendChild(n);row.appendChild(x);sl.appendChild(row);
     });
     $('currency').value=state.currency;
     $('storageNote').hidden=storageOk||synced;
@@ -273,6 +309,12 @@ input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background
     $('amount').value='';$('note').value='';
     render();$('amount').focus();
   };
+  $('editBudgets').onclick=function(){editing=!editing;render()};
+  $('copyPrev').onclick=function(){
+    var pm=shiftMonth(month,-1),snap={};
+    state.cats.forEach(function(c){snap[c.id]=budgetFor(c.id,pm)});
+    state.months[month]=snap;saveSettings();render();
+  };
   $('prevMonth').onclick=function(){month=shiftMonth(month,-1);render()};
   $('nextMonth').onclick=function(){month=shiftMonth(month,1);render()};
   $('addCat').onclick=function(){state.cats.push({id:uid(),name:'New category',emoji:'📦',budget:0});saveSettings();render();var ins=$('setList').querySelectorAll('input');if(ins.length)ins[ins.length-2].select()};
@@ -287,7 +329,7 @@ input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background
   $('importFile').onchange=function(){
     var f=this.files[0];if(!f)return;var r=new FileReader();
     r.onload=function(){try{var s=JSON.parse(r.result);if(!Array.isArray(s.cats)||!Array.isArray(s.expenses))throw 0;
-      if(confirm('Replace your current data with this backup?')){var old=state.expenses;state=s;state.currency=state.currency||'USD';
+      if(confirm('Replace your current data with this backup?')){var old=state.expenses;state=s;state.currency=state.currency||'USD';if(!state.months)state.months={};
         old.forEach(function(x){if(!s.expenses.some(function(y){return y.id===x.id}))removeExpense(x.id)});
         saveSettings();state.expenses.forEach(saveExpense);selectedCat=state.cats[0]&&state.cats[0].id;render()}}
       catch(e){alert('That file is not a Pocket Budget backup.')}};
@@ -327,7 +369,7 @@ input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background
           }
           var exps=[],settings=null;
           snap.docs.forEach(function(d){var v=d.data();if(d.id==='settings')settings=v;else if(d.id.indexOf('e_')===0)exps.push(Object.assign({},v))});
-          if(settings){state.currency=settings.currency||'USD';state.cats=(settings.cats||[]).map(function(c){return Object.assign({},c)})}
+          if(settings){state.currency=settings.currency||'USD';state.months=settings.months?JSON.parse(JSON.stringify(settings.months)):{};state.cats=(settings.cats||[]).map(function(c){return Object.assign({},c)})}
           state.expenses=exps;synced=true;cache();render();
         },function(){});
       });

@@ -2,7 +2,8 @@
 
 A small installable web app for tracking monthly budgets and expenses by category (Restaurants, Activities, Shopping, Gym, Health, Groceries, Transport, Bills, Other).
 
-- Set a monthly budget for each category, add, rename or remove categories
+- Set each category's budget month by month (new months start from the previous month's budgets)
+- Add, rename or remove categories
 - Add expenses with amount, date, category and a note
 - See spending per category with progress bars, month by month
 - Save and load a JSON backup, or export a month as CSV
