@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pocket Budget</title>
+<meta name="theme-color" content="#0f766e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Budget">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#f6f7f9;--surface:#ffffff;--text:#111827;--muted:#6b7280;--border:#e5e7eb;--accent:#0f766e;--accent-soft:#ccfbf1;--warn:#b45309;--danger:#b91c1c;--track:#eef0f3;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0b0f14;--surface:#151b23;--text:#e5e7eb;--muted:#9ca3af;--border:#263040;--accent:#2dd4bf;--accent-soft:#123b38;--warn:#f59e0b;--danger:#f87171;--track:#1f2733}}
+:root[data-theme="dark"]{--bg:#0b0f14;--surface:#151b23;--text:#e5e7eb;--muted:#9ca3af;--border:#263040;--accent:#2dd4bf;--accent-soft:#123b38;--warn:#f59e0b;--danger:#f87171;--track:#1f2733}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text)}
+body{max-width:640px;margin:0 auto;padding:0 16px 48px;overflow-x:hidden}
+</style>
+</head>
+<body>
+<header>
+  <div style="display:flex;align-items:center;justify-content:space-between;padding:20px 0 8px;gap:8px">
+    <div style="font-size:22px;font-weight:700">Pocket Budget</div>
+    <button id="installBtn" hidden style="border:1px solid var(--accent);background:transparent;color:var(--accent);border-radius:999px;padding:6px 14px;font:inherit;font-size:14px;cursor:pointer">Install app</button>
+  </div>
+  <div style="display:flex;align-items:center;justify-content:space-between;margin:4px 0 12px">
+    <button id="prevMonth" aria-label="Previous month" style="border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:10px;width:40px;height:40px;font-size:18px;cursor:pointer">‹</button>
+    <div id="monthLabel" style="font-size:17px;font-weight:600">This month</div>
+    <button id="nextMonth" aria-label="Next month" style="border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:10px;width:40px;height:40px;font-size:18px;cursor:pointer">›</button>
+  </div>
+  <div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:16px">
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center">
+      <div><div style="font-size:12px;color:var(--muted)">Spent</div><div id="sumSpent" style="font-size:20px;font-weight:700">$0</div></div>
+      <div><div style="font-size:12px;color:var(--muted)">Budget</div><div id="sumBudget" style="font-size:20px;font-weight:700">$1,450</div></div>
+      <div><div style="font-size:12px;color:var(--muted)">Left</div><div id="sumLeft" style="font-size:20px;font-weight:700;color:var(--accent)">$1,450</div></div>
+    </div>
+    <div style="height:10px;background:var(--track);border-radius:999px;margin-top:14px;overflow:hidden"><div id="sumBar" style="height:100%;width:0;background:var(--accent);border-radius:999px"></div></div>
+  </div>
+</header>
+
+<style>
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:16px;margin-top:16px}
+h2{font-size:16px;margin:0 0 12px}
+label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+.btn{font:inherit;font-size:16px;font-weight:600;border:none;border-radius:12px;padding:12px 16px;cursor:pointer;background:var(--accent);color:#fff;width:100%}
+:root[data-theme="dark"] .btn{color:#0b0f14}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .btn{color:#0b0f14}}
+.btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--border)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.chip{border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:999px;padding:6px 10px;font:inherit;font-size:14px;cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--text)}
+</style>
+<section id="add" class="card">
+  <h2>Add an expense</h2>
+  <form id="addForm" autocomplete="off">
+    <div class="row">
+      <div><label for="amount">Amount</label><input id="amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" required></div>
+      <div><label for="date">Date</label><input id="date" type="date" required></div>
+    </div>
+    <label>Category</label>
+    <div class="chips" id="catChips">
+      <button type="button" class="chip" aria-pressed="true">🍽️ Restaurants</button>
+      <button type="button" class="chip">🎟️ Activities</button>
+      <button type="button" class="chip">🛍️ Shopping</button>
+      <button type="button" class="chip">🏋️ Gym</button>
+      <button type="button" class="chip">💊 Health</button>
+    </div>
+    <div style="margin-bottom:12px"><label for="note">Note (optional)</label><input id="note" type="text" maxlength="80" placeholder="Dinner with friends"></div>
+    <button class="btn" type="submit">Add expense</button>
+  </form>
+</section>
+
+<style>
+.cat{padding:12px 0;border-top:1px solid var(--border)}
+.cat:first-of-type{border-top:none;padding-top:0}
+.cat-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.cat-name{font-weight:600}
+.cat-nums{font-size:14px;color:var(--muted);white-space:nowrap}
+.bar{height:8px;background:var(--track);border-radius:999px;margin-top:8px;overflow:hidden}
+.bar>div{height:100%;border-radius:999px;background:var(--accent)}
+.bar.warn>div{background:var(--warn)}
+.bar.over>div{background:var(--danger)}
+.over-text{color:var(--danger);font-size:13px;margin-top:4px}
+</style>
+<section id="cats" class="card">
+  <h2>Categories this month</h2>
+  <div id="catList">
+    <div class="cat"><div class="cat-top"><span class="cat-name">🍽️ Restaurants</span><span class="cat-nums">$0 of $300</span></div><div class="bar"><div style="width:0"></div></div></div>
+    <div class="cat"><div class="cat-top"><span class="cat-name">🎟️ Activities</span><span class="cat-nums">$0 of $150</span></div><div class="bar"><div style="width:0"></div></div></div>
+    <div class="cat"><div class="cat-top"><span class="cat-name">🛍️ Shopping</span><span class="cat-nums">$0 of $200</span></div><div class="bar"><div style="width:0"></div></div></div>
+    <div class="cat"><div class="cat-top"><span class="cat-name">🏋️ Gym</span><span class="cat-nums">$0 of $50</span></div><div class="bar"><div style="width:0"></div></div></div>
+    <div class="cat"><div class="cat-top"><span class="cat-name">💊 Health</span><span class="cat-nums">$0 of $100</span></div><div class="bar"><div style="width:0"></div></div></div>
+  </div>
+</section>
+
+<style>
+.exp{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--border)}
+.exp:first-child{border-top:none}
+.exp-emoji{font-size:20px;width:28px;text-align:center}
+.exp-main{flex:1;min-width:0}
+.exp-note{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.exp-sub{font-size:13px;color:var(--muted)}
+.exp-amt{font-weight:600;white-space:nowrap}
+.del{border:none;background:transparent;color:var(--muted);font-size:18px;cursor:pointer;padding:4px 6px}
+.empty{color:var(--muted);font-size:14px}
+</style>
+<section id="list" class="card">
+  <h2>Expenses</h2>
+  <div id="expList"><p class="empty">No expenses this month yet.</p></div>
+</section>
+
+<style>
+.set-row{display:grid;grid-template-columns:44px 1fr 96px 32px;gap:8px;align-items:center;margin-bottom:8px}
+.set-row input{padding:8px 10px}
+.small{font-size:13px;color:var(--muted);line-height:1.45}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+</style>
+<section id="settings" class="card">
+  <h2>Categories and budgets</h2>
+  <p class="small" style="margin-top:0">The starting budgets are guesses. Change any monthly amount below, add your own categories, or remove ones you don't use.</p>
+  <div id="setList"></div>
+  <button id="addCat" class="btn ghost" type="button" style="margin-top:4px">Add a category</button>
+  <div style="margin-top:16px"><label for="currency">Currency</label>
+    <select id="currency">
+      <option value="USD">US dollar (USD)</option>
+      <option value="LBP">Lebanese pound (LBP)</option>
+      <option value="EUR">Euro (EUR)</option>
+      <option value="GBP">British pound (GBP)</option>
+      <option value="AED">UAE dirham (AED)</option>
+      <option value="SAR">Saudi riyal (SAR)</option>
+    </select>
+  </div>
+  <h2 style="margin-top:20px">Backup</h2>
+  <p id="backupText" class="small" style="margin-top:0">Your data is saved on this device only. Save a backup file now and then, and load it to move to another phone.</p>
+  <div class="two">
+    <button id="exportBtn" class="btn ghost" type="button">Save backup</button>
+    <button id="importBtn" class="btn ghost" type="button">Load backup</button>
+  </div>
+  <input id="importFile" type="file" accept="application/json,.json" hidden>
+  <button id="csvBtn" class="btn ghost" type="button" style="margin-top:10px">Export this month as CSV</button>
+  <p id="storageNote" class="small" hidden style="color:var(--warn);margin-top:12px">This browser is blocking saved data here, so entries will be lost when you close the page. Install the app or open it in your phone's browser to keep them.</p>
+  <h2 style="margin-top:20px">Install on your phone</h2>
+  <p class="small" style="margin:0"><b>iPhone:</b> open this page in Safari, tap Share, then Add to Home Screen.<br><b>Android:</b> open it in Chrome, tap the ⋮ menu, then Install app or Add to Home screen.</p>
+</section>
+
+<script>
+(function(){
+  var KEY='pocketBudget.v1';
+  var DEFAULTS=[
+    ['Restaurants','🍽️',300],['Activities','🎟️',150],['Shopping','🛍️',200],['Gym','🏋️',50],['Health','💊',100],
+    ['Groceries','🛒',250],['Transport','🚗',100],['Bills','💡',200],['Other','📦',100]
+  ];
+  function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
+  function defaultState(){return {currency:'USD',cats:DEFAULTS.map(function(d){return {id:uid(),name:d[0],emoji:d[1],budget:d[2]}}),expenses:[]}}
+  var storageOk=true, state, raw=null;
+  try{raw=localStorage.getItem(KEY);state=raw?JSON.parse(raw):null;localStorage.setItem(KEY+'.t','1');localStorage.removeItem(KEY+'.t')}catch(e){storageOk=false}
+  if(!state||!Array.isArray(state.cats))state=defaultState();
+  if(!Array.isArray(state.expenses))state.expenses=[];
+  function cache(){if(!storageOk)return;try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){storageOk=false}}
+  // Cloud sync (your private space in Claude), with this device's storage as a fast cache.
+  var db=null,base=null,synced=false;
+  function cloud(fn){if(db&&base){try{Promise.resolve(fn()).catch(function(){})}catch(e){}}}
+  function saveSettings(){cache();cloud(function(){return db.doc(base+'/settings').set({currency:state.currency,cats:state.cats})})}
+  function saveExpense(x){cache();cloud(function(){return db.doc(base+'/e_'+x.id).set(x)})}
+  function removeExpense(id){cache();cloud(function(){return db.doc(base+'/e_'+id).delete()})}
+  function save(){cache()}
+
+  var $=function(id){return document.getElementById(id)};
+  function today(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+  var month=today().slice(0,7);
+  var selectedCat=state.cats[0]&&state.cats[0].id;
+
+  function fmt(n){
+    try{return new Intl.NumberFormat(undefined,{style:'currency',currency:state.currency,maximumFractionDigits:state.currency==='LBP'?0:(n%1?2:0)}).format(n)}
+    catch(e){return state.currency+' '+Math.round(n*100)/100}
+  }
+  function monthLabel(m){var p=m.split('-');return new Date(+p[0],+p[1]-1,1).toLocaleDateString(undefined,{month:'long',year:'numeric'})}
+  function shiftMonth(m,d){var p=m.split('-');var dt=new Date(+p[0],+p[1]-1+d,1);return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')}
+  function catById(id){for(var i=0;i<state.cats.length;i++)if(state.cats[i].id===id)return state.cats[i];return {name:'Removed category',emoji:'❔',budget:0}}
+  function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+  function monthExpenses(){return state.expenses.filter(function(x){return x.date.slice(0,7)===month})}
+
+  function render(){
+    $('monthLabel').textContent=monthLabel(month);
+    var exps=monthExpenses();
+    var spentBy={};exps.forEach(function(x){spentBy[x.catId]=(spentBy[x.catId]||0)+x.amount});
+    var totalSpent=exps.reduce(function(s,x){return s+x.amount},0);
+    var totalBudget=state.cats.reduce(function(s,c){return s+(+c.budget||0)},0);
+    var left=totalBudget-totalSpent;
+    $('sumSpent').textContent=fmt(totalSpent);
+    $('sumBudget').textContent=fmt(totalBudget);
+    $('sumLeft').textContent=fmt(left);
+    $('sumLeft').style.color=left<0?'var(--danger)':'var(--accent)';
+    var pct=totalBudget?Math.min(100,totalSpent/totalBudget*100):0;
+    $('sumBar').style.width=pct+'%';
+    $('sumBar').style.background=totalSpent>totalBudget?'var(--danger)':pct>=85?'var(--warn)':'var(--accent)';
+
+    // chips
+    var chips=$('catChips');chips.innerHTML='';
+    if(!catById(selectedCat).id&&state.cats[0])selectedCat=state.cats[0].id;
+    state.cats.forEach(function(c){
+      var b=el('button','chip',c.emoji+' '+c.name);b.type='button';
+      b.setAttribute('aria-pressed',c.id===selectedCat?'true':'false');
+      b.onclick=function(){selectedCat=c.id;render()};chips.appendChild(b);
+    });
+
+    // categories
+    var list=$('catList');list.innerHTML='';
+    state.cats.forEach(function(c){
+      var s=spentBy[c.id]||0,b=+c.budget||0;
+      var d=el('div','cat');var top=el('div','cat-top');
+      top.appendChild(el('span','cat-name',c.emoji+' '+c.name));
+      top.appendChild(el('span','cat-nums',fmt(s)+' of '+fmt(b)));d.appendChild(top);
+      var p=b?s/b*100:(s?100:0);
+      var bar=el('div','bar'+(s>b?' over':p>=85?' warn':''));var fill=el('div');fill.style.width=Math.min(100,p)+'%';bar.appendChild(fill);d.appendChild(bar);
+      if(s>b)d.appendChild(el('div','over-text',fmt(s-b)+' over budget'));
+      list.appendChild(d);
+    });
+    // expenses from categories that were removed
+    var orphan=exps.filter(function(x){return !state.cats.some(function(c){return c.id===x.catId})});
+    if(orphan.length){var od=el('div','cat');var ot=el('div','cat-top');ot.appendChild(el('span','cat-name','❔ Removed categories'));ot.appendChild(el('span','cat-nums',fmt(orphan.reduce(function(s,x){return s+x.amount},0))));od.appendChild(ot);list.appendChild(od)}
+
+    // expenses
+    var el2=$('expList');el2.innerHTML='';
+    var sorted=exps.slice().sort(function(a,b){return a.date<b.date?1:a.date>b.date?-1:(b.created||0)-(a.created||0)});
+    if(!sorted.length)el2.appendChild(el('p','empty','No expenses in '+monthLabel(month)+' yet.'));
+    sorted.forEach(function(x){
+      var c=catById(x.catId);var r=el('div','exp');
+      r.appendChild(el('div','exp-emoji',c.emoji));
+      var m=el('div','exp-main');m.appendChild(el('div','exp-note',x.note||c.name));
+      var dp=x.date.split('-');
+      m.appendChild(el('div','exp-sub',c.name+' · '+new Date(+dp[0],+dp[1]-1,+dp[2]).toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'})));
+      r.appendChild(m);r.appendChild(el('div','exp-amt',fmt(x.amount)));
+      var del=el('button','del','✕');del.type='button';del.setAttribute('aria-label','Delete expense');
+      del.onclick=function(){if(confirm('Delete this expense?')){state.expenses=state.expenses.filter(function(y){return y.id!==x.id});removeExpense(x.id);render()}};
+      r.appendChild(del);el2.appendChild(r);
+    });
+
+    // settings
+    var sl=$('setList');
+    if(sl.contains(document.activeElement)){$('currency').value=state.currency;$('storageNote').hidden=storageOk||synced;return}
+    sl.innerHTML='';
+    state.cats.forEach(function(c){
+      var row=el('div','set-row');
+      var e=el('input');e.value=c.emoji;e.maxLength=4;e.setAttribute('aria-label','Icon');e.style.textAlign='center';
+      e.onchange=function(){c.emoji=e.value.trim()||'📦';saveSettings();render()};
+      var n=el('input');n.value=c.name;n.maxLength=24;n.setAttribute('aria-label','Category name');
+      n.onchange=function(){c.name=n.value.trim()||'Untitled';saveSettings();render()};
+      var b=el('input');b.type='number';b.inputMode='decimal';b.min='0';b.value=c.budget;b.setAttribute('aria-label','Monthly budget');
+      b.onchange=function(){c.budget=Math.max(0,parseFloat(b.value)||0);saveSettings();render()};
+      var x=el('button','del','✕');x.type='button';x.setAttribute('aria-label','Remove category');
+      x.onclick=function(){if(state.cats.length<2)return;if(confirm('Remove '+c.name+'? Its past expenses stay in your totals.')){state.cats=state.cats.filter(function(k){return k.id!==c.id});saveSettings();render()}};
+      row.appendChild(e);row.appendChild(n);row.appendChild(b);row.appendChild(x);sl.appendChild(row);
+    });
+    $('currency').value=state.currency;
+    $('storageNote').hidden=storageOk||synced;
+    if(synced)$('backupText').textContent="Your data is kept in your own private space on your Claude account and follows you across devices. Only you can see it. Save a backup file now and then, just in case.";
+  }
+
+  $('date').value=today();
+  $('addForm').onsubmit=function(ev){
+    ev.preventDefault();
+    var a=parseFloat($('amount').value);
+    if(!(a>0)){$('amount').focus();return}
+    var d=$('date').value||today();
+    var x={id:uid(),amount:Math.round(a*100)/100,catId:selectedCat,note:$('note').value.trim(),date:d,created:Date.now()};
+    state.expenses.push(x);saveExpense(x);month=d.slice(0,7);
+    $('amount').value='';$('note').value='';
+    render();$('amount').focus();
+  };
+  $('prevMonth').onclick=function(){month=shiftMonth(month,-1);render()};
+  $('nextMonth').onclick=function(){month=shiftMonth(month,1);render()};
+  $('addCat').onclick=function(){state.cats.push({id:uid(),name:'New category',emoji:'📦',budget:0});saveSettings();render();var ins=$('setList').querySelectorAll('input');if(ins.length)ins[ins.length-2].select()};
+  $('currency').onchange=function(){state.currency=this.value;saveSettings();render()};
+
+  var dl=null;
+  function download(name,text,type){
+    if(dl){dl.save({filename:name,data:text}).catch(function(){});return}
+    var blob=new Blob([text],{type:type});var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},500)}
+  $('exportBtn').onclick=function(){download('pocket-budget-backup-'+today()+'.json',JSON.stringify(state,null,2),'application/json')};
+  $('importBtn').onclick=function(){$('importFile').click()};
+  $('importFile').onchange=function(){
+    var f=this.files[0];if(!f)return;var r=new FileReader();
+    r.onload=function(){try{var s=JSON.parse(r.result);if(!Array.isArray(s.cats)||!Array.isArray(s.expenses))throw 0;
+      if(confirm('Replace your current data with this backup?')){var old=state.expenses;state=s;state.currency=state.currency||'USD';
+        old.forEach(function(x){if(!s.expenses.some(function(y){return y.id===x.id}))removeExpense(x.id)});
+        saveSettings();state.expenses.forEach(saveExpense);selectedCat=state.cats[0]&&state.cats[0].id;render()}}
+      catch(e){alert('That file is not a Pocket Budget backup.')}};
+    r.readAsText(f);this.value='';
+  };
+  $('csvBtn').onclick=function(){
+    var rows=[['Date','Category','Note','Amount','Currency']];
+    monthExpenses().sort(function(a,b){return a.date<b.date?-1:1}).forEach(function(x){rows.push([x.date,catById(x.catId).name,x.note,x.amount,state.currency])});
+    download('expenses-'+month+'.csv',rows.map(function(r){return r.map(function(v){v=String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(',')}).join('\n'),'text/csv');
+  };
+
+  // Install support
+  var deferred=null;
+  window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();deferred=e;$('installBtn').hidden=false});
+  $('installBtn').onclick=function(){if(!deferred)return;deferred.prompt();deferred.userChoice.then(function(){deferred=null;$('installBtn').hidden=true})};
+  if(window.claude&&claude.use){
+    claude.use('downloads').then(function(d){dl=d}).catch(function(){});
+    claude.use('desktop').then(function(desk){
+      if(!desk||!desk.install||desk.fs)return;
+      desk.install.state().then(function(st){
+        if(st!=='available'&&st!=='installed')return;
+        var b=$('installBtn');b.hidden=false;b.textContent=st==='installed'?'Open app':'Install on computer';
+        b.onclick=function(){st==='installed'&&desk.install.open?desk.install.open():desk.install.request()};
+      }).catch(function(){});
+    }).catch(function(){});
+    Promise.all([claude.use('db'),claude.use('user')]).then(function(r){
+      if(!r[0]||!r[1])return;
+      return r[1].id().then(function(id){
+        if(!id)return;db=r[0];base='data/users/'+id;
+        db.collection(base).onSnapshot(function(snap){
+          if(snap.metadata&&snap.metadata.fromCache&&!snap.docs.length)return;
+          if(!snap.docs.length){
+            // first time: move anything saved on this device into your private space
+            synced=true;
+            if(state.expenses.length||raw){saveSettings();state.expenses.forEach(saveExpense)}
+            render();return;
+          }
+          var exps=[],settings=null;
+          snap.docs.forEach(function(d){var v=d.data();if(d.id==='settings')settings=v;else if(d.id.indexOf('e_')===0)exps.push(Object.assign({},v))});
+          if(settings){state.currency=settings.currency||'USD';state.cats=(settings.cats||[]).map(function(c){return Object.assign({},c)})}
+          state.expenses=exps;synced=true;cache();render();
+        },function(){});
+      });
+    }).catch(function(){});
+  }
+  if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').catch(function(){})}catch(e){}}
+
+  render();
+})();
+</script>
+</body>
+</html>
