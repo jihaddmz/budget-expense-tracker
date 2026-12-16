@@ -34,8 +34,17 @@ body{max-width:640px;margin:0 auto;padding:0 16px 48px;overflow-x:hidden}
   <div style="background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:16px">
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center">
       <div><div style="font-size:12px;color:var(--muted)">Spent</div><div id="sumSpent" style="font-size:20px;font-weight:700">$0</div></div>
-      <div><div style="font-size:12px;color:var(--muted)">Budget</div><div id="sumBudget" style="font-size:20px;font-weight:700">$1,450</div></div>
+      <div><div style="font-size:12px;color:var(--muted)">Budget</div><button id="sumBudgetBtn" type="button" aria-label="Edit this month's budget" style="border:none;background:transparent;color:var(--text);font:inherit;padding:0;cursor:pointer"><span id="sumBudget" style="font-size:20px;font-weight:700">$1,450</span> <span style="font-size:13px;color:var(--muted)">✎</span></button></div>
       <div><div style="font-size:12px;color:var(--muted)">Left</div><div id="sumLeft" style="font-size:20px;font-weight:700;color:var(--accent)">$1,450</div></div>
+    </div>
+    <div id="totalEdit" hidden style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border)">
+      <label for="totalInput" id="totalLabel" style="display:block;font-size:13px;color:var(--muted);margin-bottom:6px">Total budget for this month</label>
+      <div style="display:flex;gap:8px">
+        <input id="totalInput" type="number" inputmode="decimal" min="0" step="any" style="flex:1;min-width:0;font:inherit;font-size:16px;color:var(--text);background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px">
+        <button id="totalSave" type="button" style="border:none;border-radius:10px;padding:10px 16px;font:inherit;font-weight:600;background:var(--accent);color:var(--bg);cursor:pointer">Save</button>
+      </div>
+      <div id="totalHint" style="font-size:13px;color:var(--muted);margin-top:6px"></div>
+      <button id="totalReset" type="button" hidden style="border:none;background:transparent;color:var(--accent);font:inherit;font-size:13px;padding:6px 0 0;cursor:pointer">Use the sum of my category budgets instead</button>
     </div>
     <div style="height:10px;background:var(--track);border-radius:999px;margin-top:14px;overflow:hidden"><div id="sumBar" style="height:100%;width:0;background:var(--accent);border-radius:999px"></div></div>
   </div>
@@ -169,11 +178,12 @@ input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background
   if(!state||!Array.isArray(state.cats))state=defaultState();
   if(!Array.isArray(state.expenses))state.expenses=[];
   if(!state.months||typeof state.months!=='object')state.months={};
+  if(!state.totals||typeof state.totals!=='object')state.totals={};
   function cache(){if(!storageOk)return;try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){storageOk=false}}
   // Cloud sync (your private space in Claude), with this device's storage as a fast cache.
   var db=null,base=null,synced=false;
   function cloud(fn){if(db&&base){try{Promise.resolve(fn()).catch(function(){})}catch(e){}}}
-  function saveSettings(){cache();cloud(function(){return db.doc(base+'/settings').set({currency:state.currency,cats:state.cats,months:state.months})})}
+  function saveSettings(){cache();cloud(function(){return db.doc(base+'/settings').set({currency:state.currency,cats:state.cats,months:state.months,totals:state.totals})})}
   function saveExpense(x){cache();cloud(function(){return db.doc(base+'/e_'+x.id).set(x)})}
   function removeExpense(id){cache();cloud(function(){return db.doc(base+'/e_'+id).delete()})}
   function save(){cache()}
@@ -201,7 +211,14 @@ input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background
     if(!state.months[m]){var snap={};state.cats.forEach(function(c){snap[c.id]=budgetFor(c.id,m)});state.months[m]=snap}
     state.months[m][catId]=val;
   }
-  var editing=false;
+  function catSum(m){return state.cats.reduce(function(s,c){return s+budgetFor(c.id,m)},0)}
+  // Total budget per month: a month uses its own total, or the latest earlier month's, or the sum of its category budgets.
+  function totalFor(m){
+    var keys=Object.keys(state.totals).filter(function(k){return k<=m&&state.totals[k]!=null}).sort();
+    if(keys.length){var v=state.totals[keys[keys.length-1]];if(v!=='sum')return +v||0}
+    return catSum(m);
+  }
+  var editing=false,editingTotal=false;
   function monthExpenses(){return state.expenses.filter(function(x){return x.date.slice(0,7)===month})}
 
   function render(){
@@ -209,10 +226,18 @@ input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background
     var exps=monthExpenses();
     var spentBy={};exps.forEach(function(x){spentBy[x.catId]=(spentBy[x.catId]||0)+x.amount});
     var totalSpent=exps.reduce(function(s,x){return s+x.amount},0);
-    var totalBudget=state.cats.reduce(function(s,c){return s+budgetFor(c.id,month)},0);
+    var totalBudget=totalFor(month);
     var left=totalBudget-totalSpent;
     $('sumSpent').textContent=fmt(totalSpent);
     $('sumBudget').textContent=fmt(totalBudget);
+    $('totalEdit').hidden=!editingTotal;
+    if(editingTotal){
+      $('totalLabel').textContent='Total budget for '+monthLabel(month);
+      if(document.activeElement!==$('totalInput'))$('totalInput').value=totalBudget;
+      var cs=catSum(month);
+      $('totalHint').textContent='Your category budgets add up to '+fmt(cs)+'. This change applies to '+monthLabel(month)+' and the months after it that you haven\'t set.';
+      $('totalReset').hidden=Math.abs(totalBudget-cs)<0.005;
+    }
     $('sumLeft').textContent=fmt(left);
     $('sumLeft').style.color=left<0?'var(--danger)':'var(--accent)';
     var pct=totalBudget?Math.min(100,totalSpent/totalBudget*100):0;
@@ -309,6 +334,10 @@ input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background
     $('amount').value='';$('note').value='';
     render();$('amount').focus();
   };
+  $('sumBudgetBtn').onclick=function(){editingTotal=!editingTotal;render();if(editingTotal){$('totalInput').focus();$('totalInput').select()}};
+  $('totalSave').onclick=function(){var v=parseFloat($('totalInput').value);if(!(v>=0)){$('totalInput').focus();return}state.totals[month]=Math.round(v*100)/100;editingTotal=false;saveSettings();render()};
+  $('totalInput').onkeydown=function(e){if(e.key==='Enter'){e.preventDefault();$('totalSave').click()}};
+  $('totalReset').onclick=function(){state.totals[month]='sum';editingTotal=false;saveSettings();render()};
   $('editBudgets').onclick=function(){editing=!editing;render()};
   $('copyPrev').onclick=function(){
     var pm=shiftMonth(month,-1),snap={};
@@ -329,7 +358,7 @@ input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background
   $('importFile').onchange=function(){
     var f=this.files[0];if(!f)return;var r=new FileReader();
     r.onload=function(){try{var s=JSON.parse(r.result);if(!Array.isArray(s.cats)||!Array.isArray(s.expenses))throw 0;
-      if(confirm('Replace your current data with this backup?')){var old=state.expenses;state=s;state.currency=state.currency||'USD';if(!state.months)state.months={};
+      if(confirm('Replace your current data with this backup?')){var old=state.expenses;state=s;state.currency=state.currency||'USD';if(!state.months)state.months={};if(!state.totals)state.totals={};
         old.forEach(function(x){if(!s.expenses.some(function(y){return y.id===x.id}))removeExpense(x.id)});
         saveSettings();state.expenses.forEach(saveExpense);selectedCat=state.cats[0]&&state.cats[0].id;render()}}
       catch(e){alert('That file is not a Pocket Budget backup.')}};
@@ -369,7 +398,7 @@ input,select{width:100%;font:inherit;font-size:16px;color:var(--text);background
           }
           var exps=[],settings=null;
           snap.docs.forEach(function(d){var v=d.data();if(d.id==='settings')settings=v;else if(d.id.indexOf('e_')===0)exps.push(Object.assign({},v))});
-          if(settings){state.currency=settings.currency||'USD';state.months=settings.months?JSON.parse(JSON.stringify(settings.months)):{};state.cats=(settings.cats||[]).map(function(c){return Object.assign({},c)})}
+          if(settings){state.currency=settings.currency||'USD';state.months=settings.months?JSON.parse(JSON.stringify(settings.months)):{};state.totals=settings.totals?JSON.parse(JSON.stringify(settings.totals)):{};state.cats=(settings.cats||[]).map(function(c){return Object.assign({},c)})}
           state.expenses=exps;synced=true;cache();render();
         },function(){});
       });
